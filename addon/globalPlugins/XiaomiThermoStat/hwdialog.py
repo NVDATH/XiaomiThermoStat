@@ -6,7 +6,7 @@ import addonHandler
 import tones
 import ui
 import wx
-from logHandler import log
+
 
 from . import deviceclient, devicecfg
 
@@ -95,7 +95,7 @@ class ReadingDialog(wx.Dialog):
 			lambda result: wx.CallAfter(self._onResult, token, result),
 			(devicecfg.CMD_TIME,) if records else devicecfg.READ_COMMANDS,
 			cancel=self._cancel,
-			log=getattr(self._plugin, "diagnostic", None),
+
 			device=self._plugin.bleDevice(self._address) if hasattr(self._plugin, "bleDevice") else None,
 			records=records,
 			**({"write": write} if write is not None else {}),
@@ -113,7 +113,7 @@ class ReadingDialog(wx.Dialog):
 			self._timer.Stop()
 			self._written = result.written
 			if result.error:
-				log.info("XiaomiThermoStat: TEMP sensor read failed: %s %s" % (result.error, result.detail))
+
 				self.showError(errorText(result))
 				if self._writing:
 					# Translators: Spoken when a value could not be written to a sensor.

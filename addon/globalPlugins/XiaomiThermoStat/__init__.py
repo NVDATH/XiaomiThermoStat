@@ -17,7 +17,7 @@ import tones
 import ui
 from logHandler import log
 
-from . import alerts, alertsounds, decoder, devices, diagnostics, formatter, importer
+from . import alerts, alertsounds, decoder, devices, formatter, importer
 from .decoder import Reading
 from .devices import MODE_OFF, Device, Limits
 from .scanner import Scanner
@@ -138,8 +138,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._ticker: Optional[threading.Thread] = None
 		self._tickerStop: Optional[threading.Event] = None
 		self._store = ReadingStore(folder)
-		# TEMP diagnostic: lines about the reception of the sensors, in a file of the data folder
-		self._diag = diagnostics.DiagnosticLog(os.path.join(folder, diagnostics.FILE_NAME))
+
 		self._compressOld: bool = bool(section["compressOldData"])
 		self._archivedMonth: Optional[str] = None  # the month for which the old months were compressed
 		self._devicesPath = os.path.join(folder, "devices.json")
@@ -151,7 +150,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		# Newest record of each followed sensor (address -> record) and when it was last stored.
 		self._latest: Dict[str, Record] = {}
 		self._lastBucket: Dict[str, tuple] = {}
-		self._tempStats: Dict[str, dict] = {}  # TEMP diagnostic: how often each sensor is heard
+
 		# Every recognised sensor heard since NVDA started (address -> (record, rssi, advertised name)).
 		self._seen: Dict[str, Tuple[Record, Optional[int], str]] = {}
 		for device in self._devices:
@@ -159,7 +158,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._scanner = Scanner(self._onAdvertisement, self._onScannerFailure)
 		self._scanner.mode = section["scanMode"]
 		self._registerSettings()
-		self._diag.write("event loaded scanMode=%s storeInterval=%d" % (section["scanMode"], self._storeInterval))
+
 		self._importThread: Optional[threading.Thread] = None
 		self._importLock = threading.Lock()
 		self._importPending: Dict[str, Tuple[Device, bool]] = {}
@@ -192,7 +191,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if not serviceData:
 				return
 			address = address.upper()
-			self._tempRx(address, serviceData, name)
+
 			reading = decoder.decodeServiceData(serviceData)
 			if reading is None:
 				# A sensor in BTHome mode sends the battery voltage in a packet of its own: keep it for the
@@ -240,29 +239,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _now() -> datetime:
 		return datetime.now().astimezone()
 
-	def _tempRx(self, address: str, serviceData: Dict[str, bytes], name: Optional[str]) -> None:
-		"""TEMP diagnostic: every 5 minutes one line in reception-log.txt for each followed sensor: how many
-		advertisements were heard, how many of them were different, and the gaps between them."""
-		position = next((i for i, device in enumerate(self._devices) if device.address == address), -1)
-		if position < 0:
-			return
-		now = time.monotonic()
-		entry = self._tempStats.get(address)
-		if entry is None:
-			entry = self._tempStats[address] = {"start": now, "last": None, "count": 0, "gaps": [0] * 5, "max": 0.0, "payloads": set()}
-		if entry["last"] is not None:
-			gap = now - entry["last"]
-			entry["max"] = max(entry["max"], gap)
-			entry["gaps"][sum(gap >= limit for limit in (3.0, 6.0, 12.0, 30.0))] += 1
-		entry["last"] = now
-		entry["count"] += 1
-		entry["payloads"].add(b"".join(bytes(data) for data in serviceData.values()))
-		if now - entry["start"] >= 300.0:
-			self._diag.write(
-				"rx sensor=%s address=%s bleName=%s mode=%s heard=%d different=%d gaps(<3/<6/<12/<30/more s)=%s longest=%.1fs" % (
-					deviceLabel(self._devices[position], position), address, name, self._scanner.mode, entry["count"],
-					len(entry["payloads"]), "/".join(str(n) for n in entry["gaps"]), entry["max"]))
-			del self._tempStats[address]
 
 	def _maybeArchive(self, when: datetime) -> None:
 		"""Once for each month (and at the first reading after a start): compress the months that are over."""
@@ -279,7 +255,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.error("XiaomiThermoStat: could not compress the old readings", exc_info=True)
 
 	def _onScannerFailure(self, error: BaseException) -> None:
-		self._diag.write("event scanner failed: %r" % (error,))
+
 		log.error("XiaomiThermoStat: the scanner stopped because of an error", exc_info=error)
 		queueHandler.queueFunction(
 			queueHandler.eventQueue,
@@ -478,10 +454,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				target=self._beepUntil, args=(finished,), name="XiaomiThermoStatProgress", daemon=True
 			).start()
 		try:
-			importer.run(
-				self._store, sensors, self.bleDevice, report, self._importCancel,
-				lambda text: log.info("XiaomiThermoStat: TEMP import: %s" % text),
-			)
+			importer.run(self._store, sensors, self.bleDevice, report, self._importCancel)
 		except Exception:
 			log.error("XiaomiThermoStat: could not import from the memory of a sensor", exc_info=True)
 		finally:
@@ -520,9 +493,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		"""The BLEDevice that the scanner heard last for a sensor, or None."""
 		return self._scanner.deviceFor(address)
 
-	def diagnostic(self, text: str) -> None:
-		"""A line of text in reception-log.txt (an event), for the windows that connect to a sensor."""
-		self._diag.write("event " + text)
+
 	def hasReadings(self, address: str) -> bool:
 		"""Whether the stored readings hold a reading of the sensor."""
 		try:
@@ -548,7 +519,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		if bool(section["compressOldData"]) and not self._compressOld:
 			self._archivedMonth = None  # compress the old months with the next reading
 		self._compressOld = bool(section["compressOldData"])
-		self._diag.write("event settings scanMode=%s storeInterval=%d" % (section["scanMode"], self._storeInterval))
+
 		if section["scanMode"] != self._scanner.mode:
 			running = self._scanner.running
 			self._scanner.stop()
@@ -668,7 +639,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _startScanning(self) -> None:
 		self._failureLogged = False
 		self._alertEngine.reset(time.monotonic())
-		self._diag.write("event scan started scanMode=%s" % self._scanner.mode)
+
 		self._scanner.start()
 		self._startTicker()
 
@@ -678,7 +649,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	)
 	def script_toggleScanning(self, gesture):
 		if self._scanner.running:
-			self._diag.write("event scan stopped")
+
 			self._stopTicker()
 			self._scanner.stop()
 			# Translators: Spoken when scanning for the thermometer is stopped.

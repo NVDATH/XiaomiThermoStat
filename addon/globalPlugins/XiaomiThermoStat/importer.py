@@ -95,10 +95,7 @@ def importSensor(store, address: str, interval: float, device, cancel: threading
 	"""(status, readings added) for one sensor, or None when cancelled."""
 	for attempt in (1, 2):
 		result = _read(address, device, cancel, log)
-		if result is not None and log is not None:
-			log("attempt %d: error=%r detail=%r config=%s wanted=%d records=%d" % (
-				attempt, result.error, result.detail, _config(result.replies) is not None,
-				recordCount(result.replies), len(result.records)))
+
 		# Once more when the connection worked but something was missing, or it broke off. Not after a connection that
 		# was tried for minutes.
 		if attempt == 2 or result is None or result.error == deviceclient.CANCELLED or " attempts" in result.detail:
